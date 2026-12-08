@@ -1,8 +1,8 @@
 "use client";
 
-import { dayNum, monthGrid, sameMonth, weekDays } from "@/lib/dates";
+import { addDays, addMonths, dayNum, monthGrid, sameMonth, startOfWeek, weekDays } from "@/lib/dates";
 import type { Session } from "@/lib/db";
-import { useSwipe } from "./ui";
+import { SwipePager } from "./ui";
 
 const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -63,55 +63,66 @@ function DayCell({
 }
 
 export function WeekStrip({ selected, today, byDate, onSelect, onPrev, onNext }: Props) {
-  const swipe = useSwipe(onNext, onPrev);
-  const days = weekDays(selected);
   return (
-    <div {...swipe} className="grid touch-pan-y grid-cols-7 px-3">
-      {days.map((d, i) => (
-        <div key={d} className="flex flex-col items-center">
-          <span className={`mb-1 text-[12px] font-semibold tracking-wider ${i > 4 ? "text-faint" : "text-muted"}`}>
-            {LETTERS[i]}
-          </span>
-          <DayCell
-            date={d}
-            selected={d === selected}
-            today={d === today}
-            sessions={byDate.get(d)}
-            onSelect={() => onSelect(d)}
-          />
-        </div>
-      ))}
-    </div>
+    <SwipePager pageKey={startOfWeek(selected)} onPrev={onPrev} onNext={onNext}>
+      {(offset) => {
+        const sel = offset ? addDays(selected, offset * 7) : selected;
+        return (
+          <div className="grid grid-cols-7 px-3">
+            {weekDays(sel).map((d, i) => (
+              <div key={d} className="flex flex-col items-center">
+                <span className={`mb-1 text-[12px] font-semibold tracking-wider ${i > 4 ? "text-faint" : "text-muted"}`}>
+                  {LETTERS[i]}
+                </span>
+                <DayCell
+                  date={d}
+                  selected={d === sel}
+                  today={d === today}
+                  sessions={byDate.get(d)}
+                  onSelect={() => onSelect(d)}
+                />
+              </div>
+            ))}
+          </div>
+        );
+      }}
+    </SwipePager>
   );
 }
 
 export function MonthGrid({ selected, today, byDate, onSelect, onPrev, onNext }: Props) {
-  const swipe = useSwipe(onNext, onPrev);
-  const grid = monthGrid(selected);
-  const rows = grid.slice(35).some((d) => sameMonth(d, selected)) ? 6 : 5;
   return (
-    <div {...swipe} className="anim-fade touch-pan-y px-3">
-      <div className="grid grid-cols-7">
+    <div className="anim-fade">
+      <div className="grid grid-cols-7 px-3">
         {LETTERS.map((l, i) => (
           <span key={i} className={`mb-1 text-center text-[12px] font-semibold tracking-wider ${i > 4 ? "text-faint" : "text-muted"}`}>
             {l}
           </span>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-y-0.5">
-        {grid.slice(0, rows * 7).map((d) => (
-          <DayCell
-            key={d}
-            compact
-            date={d}
-            selected={d === selected}
-            today={d === today}
-            dim={!sameMonth(d, selected)}
-            sessions={byDate.get(d)}
-            onSelect={() => onSelect(d)}
-          />
-        ))}
-      </div>
+      <SwipePager pageKey={selected.slice(0, 7)} onPrev={onPrev} onNext={onNext}>
+        {(offset) => {
+          const sel = offset ? addMonths(selected, offset) : selected;
+          const grid = monthGrid(sel);
+          const rows = grid.slice(35).some((d) => sameMonth(d, sel)) ? 6 : 5;
+          return (
+            <div className="grid grid-cols-7 gap-y-0.5 px-3">
+              {grid.slice(0, rows * 7).map((d) => (
+                <DayCell
+                  key={d}
+                  compact
+                  date={d}
+                  selected={d === sel}
+                  today={d === today}
+                  dim={!sameMonth(d, sel)}
+                  sessions={byDate.get(d)}
+                  onSelect={() => onSelect(d)}
+                />
+              ))}
+            </div>
+          );
+        }}
+      </SwipePager>
     </div>
   );
 }

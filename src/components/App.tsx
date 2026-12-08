@@ -45,9 +45,9 @@ export default function App() {
     }
   }, []);
 
-  const range = month ? monthGrid(selected) : weekDays(selected);
-  const from = range[0];
-  const to = range[range.length - 1];
+  // Load the neighbouring week or month too, so the page sliding in during a swipe already shows its sessions.
+  const from = month ? monthGrid(addMonths(selected, -1))[0] : weekDays(addDays(selected, -7))[0];
+  const to = month ? monthGrid(addMonths(selected, 1))[41] : weekDays(addDays(selected, 7))[6];
   const sessions = useLiveQuery(() => db.sessions.where("date").between(from, to, true, true).toArray(), [from, to]);
   const total = useLiveQuery(() => db.sessions.count());
 

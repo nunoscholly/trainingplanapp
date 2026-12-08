@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type TouchEvent } from "react";
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -87,25 +87,116 @@ export function PrimaryButton({
   );
 }
 
-/** Horizontal swipe detection for week and month paging. */
-export function useSwipe(onLeft: () => void, onRight: () => void) {
-  const start = useRef<{ x: number; y: number } | null>(null);
-  return {
-    onTouchStart: (e: TouchEvent) => {
-      const t = e.touches[0];
-      start.current = { x: t.clientX, y: t.clientY };
-    },
-    onTouchEnd: (e: TouchEvent) => {
-      if (!start.current) return;
-      const t = e.changedTouches[0];
-      const dx = t.clientX - start.current.x;
-      const dy = t.clientY - start.current.y;
-      start.current = null;
-      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-      if (dx < 0) onLeft();
-      else onRight();
-    },
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Photo-style horizontal pager for week and month paging. The page follows the finger,
+ * the neighbouring page slides in, and a release snaps to whichever page is closer.
+ * `children(offset)` renders the previous (-1), current (0) and next (1) page.
+ */
+export function SwipePager({
+  pageKey,
+  onPrev,
+  onNext,
+  children,
+}: {
+  pageKey: string;
+  onPrev: () => void;
+  onNext: () => void;
+  children: (offset: -1 | 0 | 1) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; t: number; dx: number; axis: "x" | "y" | null } | null>(null);
+  const busy = useRef(false);
+  const swiped = useRef(false);
+  const lastKey = useRef(pageKey);
+
+  const move = (x: number, ms = 0) => {
+    const el = track.current;
+    if (!el) return;
+    el.style.transition = ms && !reducedMotion() ? `transform ${ms}ms cubic-bezier(0.2, 0.9, 0.25, 1)` : "none";
+    el.style.transform = x ? `translate3d(${x}px,0,0)` : "";
   };
+
+  // Once the new page has rendered, put the track back in the middle before paint.
+  useLayoutEffect(() => {
+    const prev = lastKey.current;
+    lastKey.current = pageKey;
+    if (prev === pageKey) return;
+    if (swiped.current) {
+      swiped.current = false;
+      move(0);
+      return;
+    }
+    // Paged by a button: slide the new page in from the side it came from.
+    const w = box.current?.offsetWidth ?? 0;
+    if (!w || reducedMotion()) return;
+    move(pageKey > prev ? w : -w);
+    track.current?.getBoundingClientRect();
+    move(0, 300);
+  }, [pageKey]);
+
+  const settle = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.axis !== "x") return;
+    const w = box.current?.offsetWidth ?? 1;
+    const fast = Math.abs(d.dx) > 30 && Math.abs(d.dx) / (Date.now() - d.t) > 0.4;
+    if (Math.abs(d.dx) < w * 0.3 && !fast) {
+      move(0, 250);
+      return;
+    }
+    busy.current = true;
+    move(d.dx < 0 ? -w : w, 260);
+    setTimeout(
+      () => {
+        busy.current = false;
+        swiped.current = true;
+        if (d.dx < 0) onNext();
+        else onPrev();
+      },
+      reducedMotion() ? 0 : 260,
+    );
+  };
+
+  return (
+    <div
+      ref={box}
+      className="relative touch-pan-y overflow-hidden"
+      onTouchStart={(e: TouchEvent) => {
+        if (busy.current) return;
+        const t = e.touches[0];
+        drag.current = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, axis: null };
+      }}
+      onTouchMove={(e: TouchEvent) => {
+        const d = drag.current;
+        if (!d) return;
+        const t = e.touches[0];
+        const dx = t.clientX - d.x;
+        const dy = t.clientY - d.y;
+        if (!d.axis) {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+          d.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+        }
+        if (d.axis !== "x") return;
+        d.dx = dx;
+        move(dx);
+      }}
+      onTouchEnd={settle}
+      onTouchCancel={settle}
+    >
+      <div ref={track} className="relative will-change-transform">
+        <div inert className="absolute inset-y-0 right-full w-full">
+          {children(-1)}
+        </div>
+        {children(0)}
+        <div inert className="absolute inset-y-0 left-full w-full">
+          {children(1)}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export const FEEL = [
